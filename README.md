@@ -1,4 +1,4 @@
-# Reflex Flash Indicator
+# Reflex Flash Enabler
 
 A small Windows utility for controlling the NVIDIA Reflex Flash Indicator in supported games. It calls the installed NVIDIA driver directly. A game must send Reflex flash markers for the square to appear on screen.
 
