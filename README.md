@@ -35,5 +35,3 @@ The executable is written to `build\ReflexFlashGUI.exe`.
 The default driver request was confirmed in Counter-Strike 2 on a GeForce RTX 5070 Ti with NVIDIA driver 621.35. The GUI uses the same request. It relies on the undocumented `NvAPI_Reflex_FlashIndicatorSet` entry point, so compatibility can vary with the driver and the game.
 
 If NVAPI reports error `-132`, check that the **NVIDIA Display Container LS** service is running and that the application was started with administrator privileges.
-
-Interface inspiration: [Orbmu2k/NvidiaGsyncTweaks](https://github.com/Orbmu2k/NvidiaGsyncTweaks).
