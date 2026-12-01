@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
@@ -34,6 +35,10 @@ namespace
     constexpr int titleLabel = 106;
     constexpr int settingsLabel = 107;
     constexpr int previewLabel = 108;
+    constexpr int hudLabel = 115;
+    constexpr int hudStatusLabel = 116;
+    constexpr int showHudButton = 117;
+    constexpr int hideHudButton = 118;
     constexpr int sliderIdOffset = 10;
     constexpr UINT durationSliderLimit = 2000;
     constexpr int fileNotFound = -132;
@@ -49,6 +54,7 @@ namespace
     constexpr RECT settingsCard{14, 44, 246, 184};
     constexpr RECT previewCard{256, 44, 394, 184};
     constexpr RECT previewBounds{265, 73, 385, 148};
+    constexpr RECT hudCard{14, 220, 394, 264};
 
     struct FlashIndicatorParams
     {
@@ -71,6 +77,107 @@ namespace
     using QueryInterface = void* (__cdecl*)(std::uint32_t);
     using NvApiInitializeOrUnload = int (__cdecl*)();
     using FlashIndicatorSet = int (__cdecl*)(FlashIndicatorParams*);
+
+    // NVDRS_SETTING_V1 layout for a DWORD setting. Each value union takes 4100 bytes.
+    struct DrsDwordValue
+    {
+        std::uint32_t value;
+        std::uint8_t reserved[4096];
+    };
+
+    struct DrsSetting
+    {
+        std::uint32_t version;
+        wchar_t name[2048];
+        std::uint32_t id;
+        std::uint32_t type;
+        std::uint32_t location;
+        std::uint32_t isCurrentPredefined;
+        std::uint32_t isPredefinedValid;
+        DrsDwordValue predefined;
+        DrsDwordValue current;
+    };
+
+    static_assert(sizeof(DrsSetting) == 0x3020);
+    static_assert(offsetof(DrsSetting, id) == 0x1004);
+    static_assert(offsetof(DrsSetting, current) == 0x201C);
+
+    using DrsSessionHandle = struct DrsSessionHandleTag*;
+    using DrsProfileHandle = struct DrsProfileHandleTag*;
+    using DrsSessionCall = int (__cdecl*)(DrsSessionHandle);
+
+    struct DrsSession
+    {
+        DrsSessionCall destroy;
+        DrsSessionHandle handle = nullptr;
+
+        ~DrsSession()
+        {
+            if (handle)
+            {
+                destroy(handle);
+            }
+        }
+    };
+
+    int setVerificationHud(QueryInterface query, bool enabled)
+    {
+        // The HUD switch used by NVIDIA ReflexTestEnable v1.4 in the base profile.
+        constexpr std::uint32_t verificationHudId = 0x10E82990;
+        constexpr int noImplementation = -3;
+        constexpr int settingNotFound = -160;
+
+        const auto create = reinterpret_cast<int (__cdecl*)(DrsSessionHandle*)>(query(0x0694D52Eu));
+        const auto destroy = reinterpret_cast<DrsSessionCall>(query(0xDAD9CFF8u));
+        const auto load = reinterpret_cast<DrsSessionCall>(query(0x375DBD6Bu));
+        const auto save = reinterpret_cast<DrsSessionCall>(query(0xFCBC7E14u));
+        const auto getBase = reinterpret_cast<int (__cdecl*)(DrsSessionHandle, DrsProfileHandle*)>(
+            query(0xDA8466A0u));
+        const auto set = reinterpret_cast<int (__cdecl*)(DrsSessionHandle, DrsProfileHandle, DrsSetting*)>(
+            query(0x577DD202u));
+        const auto remove = reinterpret_cast<int (__cdecl*)(DrsSessionHandle, DrsProfileHandle, std::uint32_t)>(
+            query(0xE4A26362u));
+        if (!create || !destroy || !load || !save || !getBase || (enabled ? !set : !remove))
+        {
+            return noImplementation;
+        }
+
+        DrsSession session{destroy};
+        int status = create(&session.handle);
+        if (status != 0)
+        {
+            return status;
+        }
+        status = load(session.handle);
+        if (status != 0)
+        {
+            return status;
+        }
+        DrsProfileHandle profile = nullptr;
+        status = getBase(session.handle, &profile);
+        if (status != 0)
+        {
+            return status;
+        }
+
+        if (enabled)
+        {
+            DrsSetting setting{};
+            setting.version = 0x10000u | static_cast<std::uint32_t>(sizeof(DrsSetting));
+            setting.id = verificationHudId;
+            setting.current.value = 1;
+            status = set(session.handle, profile, &setting);
+        }
+        else
+        {
+            status = remove(session.handle, profile, verificationHudId);
+            if (status == settingNotFound)
+            {
+                return 0;
+            }
+        }
+        return status == 0 ? save(session.handle) : status;
+    }
 
     struct FlashSettings
     {
@@ -123,6 +230,7 @@ namespace
     struct NvApi
     {
         HMODULE module = nullptr;
+        QueryInterface query = nullptr;
         NvApiInitializeOrUnload unload = nullptr;
         FlashIndicatorSet setIndicator = nullptr;
         bool initialized = false;
@@ -153,7 +261,7 @@ namespace
             }
 
 #pragma warning(suppress: 4191)
-            const auto query = reinterpret_cast<QueryInterface>(
+            query = reinterpret_cast<QueryInterface>(
                 GetProcAddress(module, "nvapi_QueryInterface"));
             if (!query)
             {
@@ -193,8 +301,9 @@ namespace
     struct alignas(DWORD) DialogTemplate
     {
         DLGTEMPLATE header{
-            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN | DS_CENTER | DS_SETFONT,
-            0, 0, 0, 0, 408, 220
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN |
+                DS_CENTER | DS_SETFONT,
+            0, 0, 0, 0, 408, 276
         };
         WORD menu = 0;
         WORD dialogClass = 0;
@@ -317,7 +426,7 @@ namespace
         RECT panel{};
         GetClientRect(window, &panel);
         fillRounded(dc, panel, 0, windowColor, windowColor);
-        for (RECT card : {settingsCard, previewCard})
+        for (RECT card : {settingsCard, previewCard, hudCard})
         {
             MapDialogRect(window, &card);
             fillRounded(dc, card, 12, cardColor, borderColor);
@@ -333,7 +442,8 @@ namespace
 
     bool drawButton(const DRAWITEMSTRUCT& item)
     {
-        if (item.CtlID != enableButton && item.CtlID != disableButton && item.CtlID != resetButton)
+        const bool isHudButton = item.CtlID == showHudButton || item.CtlID == hideHudButton;
+        if (!isHudButton && item.CtlID != enableButton && item.CtlID != disableButton && item.CtlID != resetButton)
         {
             return false;
         }
@@ -342,7 +452,8 @@ namespace
         const bool focused = (item.itemState & ODS_FOCUS) != 0;
         const COLORREF fill = primary ? (pressed ? RGB(90, 163, 211) : accentColor)
                                       : (pressed ? RGB(56, 58, 64) : cardColor);
-        fillRounded(item.hDC, item.rcItem, 0, windowColor, windowColor);
+        const COLORREF background = isHudButton ? cardColor : windowColor;
+        fillRounded(item.hDC, item.rcItem, 0, background, background);
         fillRounded(item.hDC, item.rcItem, 8, fill, focused ? textColor : (primary ? fill : borderColor));
         std::array<wchar_t, 48> label{};
         GetWindowTextW(item.hwndItem, label.data(), static_cast<int>(label.size()));
@@ -354,6 +465,17 @@ namespace
         DrawTextW(item.hDC, label.data(), -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(item.hDC, previous);
         return true;
+    }
+
+    LRESULT CALLBACK repaintSlider(HWND slider, UINT message, WPARAM action, LPARAM data,
+        UINT_PTR, DWORD_PTR)
+    {
+        if (message == WM_PAINT)
+        {
+            // The native trackbar can invalidate just the thumb. Our rail also changes.
+            InvalidateRect(slider, nullptr, FALSE);
+        }
+        return DefSubclassProc(slider, message, action, data);
     }
 
     LRESULT drawSlider(const NMCUSTOMDRAW& item)
@@ -412,7 +534,7 @@ namespace
             const HWND slider = addControl(
                 window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_NOTICKS,
                 0, field.id + sliderIdOffset, {99, top, 194, top + 17});
-            if (!slider)
+            if (!slider || !SetWindowSubclass(slider, repaintSlider, 0, 0))
             {
                 return false;
             }
@@ -440,7 +562,15 @@ namespace
             addControl(window, L"Button", L"Disable", WS_TABSTOP | BS_OWNERDRAW,
                    0, disableButton, {226, 194, 291, 211}) &&
             addControl(window, L"Button", L"Enable / apply",
-                   WS_TABSTOP | BS_OWNERDRAW, 0, enableButton, {297, 194, 394, 211});
+                   WS_TABSTOP | BS_OWNERDRAW, 0, enableButton, {297, 194, 394, 211}) &&
+            addControl(window, L"Static", L"Reflex Verification HUD", SS_LEFT, 0,
+                   hudLabel, {25, 227, 218, 242}) &&
+            addControl(window, L"Static", L"Restart the game after changes.", SS_LEFT, 0,
+                   hudStatusLabel, {25, 244, 218, 258}) &&
+            addControl(window, L"Button", L"Show HUD", WS_TABSTOP | BS_OWNERDRAW,
+                   0, showHudButton, {226, 233, 301, 251}) &&
+            addControl(window, L"Button", L"Hide HUD", WS_TABSTOP | BS_OWNERDRAW,
+                   0, hideHudButton, {307, 233, 383, 251});
     }
 
     void applyWindowStyle(HWND window)
@@ -467,6 +597,7 @@ namespace
             SetPropW(window, L"HeadingFont", heading);
             SendDlgItemMessageW(window, settingsLabel, WM_SETFONT, reinterpret_cast<WPARAM>(heading), TRUE);
             SendDlgItemMessageW(window, previewLabel, WM_SETFONT, reinterpret_cast<WPARAM>(heading), TRUE);
+            SendDlgItemMessageW(window, hudLabel, WM_SETFONT, reinterpret_cast<WPARAM>(heading), TRUE);
         }
         font.lfHeight = MulDiv(font.lfHeight, 20, 11);
         const HFONT title = CreateFontIndirectW(&font);
@@ -502,7 +633,9 @@ namespace
                 if (translated && value >= field.minimum && value <= field.maximum)
                 {
                     const UINT position = std::min(value, sliderMaximum(field));
-                    SendDlgItemMessageW(window, sliderId, TBM_SETPOS, TRUE, position);
+                    const HWND slider = GetDlgItem(window, sliderId);
+                    SendMessageW(slider, TBM_SETPOS, TRUE, position);
+                    InvalidateRect(slider, nullptr, FALSE);
                 }
                 refreshPreview(window);
                 return true;
@@ -568,6 +701,20 @@ namespace
         SetDlgItemTextW(window, statusLabel, message.c_str());
     }
 
+    void toggleHud(HWND window, const NvApi& api, bool enabled)
+    {
+        const int status = setVerificationHud(api.query, enabled);
+        if (status == 0)
+        {
+            SetDlgItemTextW(window, hudStatusLabel, enabled
+                ? L"HUD enabled. Restart the game."
+                : L"HUD disabled. Restart the game.");
+            return;
+        }
+        const std::wstring message = L"HUD profile update failed. NVAPI " + std::to_wstring(status);
+        SetDlgItemTextW(window, hudStatusLabel, message.c_str());
+    }
+
     INT_PTR CALLBACK onDialogEvent(HWND window, UINT notification, WPARAM action, LPARAM data)
     {
         if (notification == WM_INITDIALOG)
@@ -581,6 +728,13 @@ namespace
             applyWindowStyle(window);
             resetFields(window);
             SendMessageW(window, DM_SETDEFID, enableButton, 0);
+            return TRUE;
+        }
+        if (notification == WM_LBUTTONDOWN)
+        {
+            POINT cursor{GET_X_LPARAM(data), GET_Y_LPARAM(data)};
+            ClientToScreen(window, &cursor);
+            SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(cursor.x, cursor.y));
             return TRUE;
         }
         if (notification == WM_PAINT)
@@ -609,7 +763,7 @@ namespace
             const HDC dc = reinterpret_cast<HDC>(action);
             const int id = GetDlgCtrlID(reinterpret_cast<HWND>(data));
             const bool isInput = notification == WM_CTLCOLOREDIT;
-            SetTextColor(dc, id == statusLabel ? secondaryText : textColor);
+            SetTextColor(dc, id == statusLabel || id == hudStatusLabel ? secondaryText : textColor);
             SetBkColor(dc, isInput ? fieldColor : (id == titleLabel ? windowColor : cardColor));
             return reinterpret_cast<INT_PTR>(isInput ? input : (id == titleLabel ? background : card));
         }
@@ -658,6 +812,13 @@ namespace
                 const auto* api = reinterpret_cast<const NvApi*>(
                     GetWindowLongPtrW(window, DWLP_USER));
                 toggleIndicator(window, *api, button == enableButton);
+                return TRUE;
+            }
+            if (button == showHudButton || button == hideHudButton)
+            {
+                const auto* api = reinterpret_cast<const NvApi*>(
+                    GetWindowLongPtrW(window, DWLP_USER));
+                toggleHud(window, *api, button == showHudButton);
                 return TRUE;
             }
         }
