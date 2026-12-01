@@ -1,5 +1,5 @@
 // Build in an x64 Native Tools Command Prompt for Visual Studio:
-// cl /nologo /utf-8 /std:c++17 /EHsc /W4 /MT /O2 ReflexFlashGUI.cpp /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'"
+// cl /nologo /utf-8 /std:c++17 /EHsc /W4 /MT /O2 ReflexFlashGUI.cpp /Fe:"Reflex Flash Enabler.exe" /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -307,8 +307,8 @@ namespace
         };
         WORD menu = 0;
         WORD dialogClass = 0;
-        wchar_t title[sizeof(L"Reflex Flash Indicator") / sizeof(wchar_t)] =
-            L"Reflex Flash Indicator";
+        wchar_t title[sizeof(L"Reflex Flash Enabler") / sizeof(wchar_t)] =
+            L"Reflex Flash Enabler";
         WORD fontSize = 9;
         wchar_t fontName[sizeof(L"Segoe UI") / sizeof(wchar_t)] = L"Segoe UI";
     };
@@ -513,7 +513,7 @@ namespace
 
     bool createControls(HWND window)
     {
-        if (!addControl(window, L"Static", L"Reflex Flash Indicator", SS_LEFT, 0,
+        if (!addControl(window, L"Static", L"Reflex Flash Enabler", SS_LEFT, 0,
                 titleLabel, {14, 12, 394, 37}) ||
             !addControl(window, L"Static", L"Flash settings", SS_LEFT, 0,
                 settingsLabel, {25, 52, 231, 66}) ||
@@ -834,7 +834,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int)
     {
         if (!probeOnly)
         {
-            MessageBoxW(nullptr, api.error.c_str(), L"Reflex Flash Indicator",
+            MessageBoxW(nullptr, api.error.c_str(), L"Reflex Flash Enabler",
                 MB_OK | MB_ICONERROR);
         }
         return 1;
@@ -848,7 +848,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int)
     const INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_BAR_CLASSES};
     if (!InitCommonControlsEx(&controls))
     {
-        MessageBoxW(nullptr, L"Could not initialize the slider controls.", L"Reflex Flash Indicator",
+        MessageBoxW(nullptr, L"Could not initialize the slider controls.", L"Reflex Flash Enabler",
             MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -857,7 +857,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int)
         instance, &dialog.header, nullptr, onDialogEvent, reinterpret_cast<LPARAM>(&api));
     if (result == -1)
     {
-        MessageBoxW(nullptr, L"Could not open the settings window.", L"Reflex Flash Indicator",
+        MessageBoxW(nullptr, L"Could not open the settings window.", L"Reflex Flash Enabler",
             MB_OK | MB_ICONERROR);
         return 1;
     }

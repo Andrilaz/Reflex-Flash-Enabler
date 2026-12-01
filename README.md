@@ -5,7 +5,7 @@ A small Windows utility for controlling the NVIDIA Reflex Flash Indicator in sup
 ## Usage
 
 1. Start the game.
-2. Run `ReflexFlashGUI.exe` and approve the Windows administrator prompt.
+2. Run `Reflex Flash Enabler.exe` and approve the Windows administrator prompt.
 3. Adjust the size, position, and flash duration. The preview shows the approximate size and placement on the primary display.
 4. Click **Enable / apply**. Return to the game and left-click.
 5. Click **Disable** to turn the indicator off. **Reset** restores the default values in the editor. Click **Enable / apply** again to send them to the driver.
@@ -28,7 +28,7 @@ From an **x64 Native Tools Command Prompt for Visual Studio**, run:
 build.cmd
 ```
 
-The executable is written to `build\ReflexFlashGUI.exe`.
+The executable is written to `build\Reflex Flash Enabler.exe`.
 
 ## Compatibility
 
